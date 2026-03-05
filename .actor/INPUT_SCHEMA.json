@@ -1,0 +1,36 @@
+{
+    "title": "Web Research MCP Server",
+    "description": "Configuration for the Idapixl Web Research MCP Server. No required fields — the server starts and listens for MCP tool calls immediately.",
+    "type": "object",
+    "schemaVersion": 1,
+    "properties": {
+        "maxSearchResults": {
+            "title": "Max search results per query",
+            "description": "Maximum number of search results returned by web_search. Range: 1–10.",
+            "type": "integer",
+            "default": 5,
+            "minimum": 1,
+            "maximum": 10,
+            "editor": "number"
+        },
+        "fetchTimeoutSecs": {
+            "title": "Page fetch timeout (seconds)",
+            "description": "Timeout for fetching a single page in fetch_page and research_topic.",
+            "type": "integer",
+            "default": 30,
+            "minimum": 5,
+            "maximum": 120,
+            "editor": "number"
+        },
+        "proxyConfiguration": {
+            "title": "Proxy configuration",
+            "description": "Apify Proxy configuration for outbound web requests. Recommended: use Apify Residential proxies for best results.",
+            "type": "object",
+            "editor": "proxy",
+            "prefill": {
+                "useApifyProxy": true
+            }
+        }
+    },
+    "required": []
+}
