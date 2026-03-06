@@ -11,6 +11,7 @@ const input = (await Actor.getInput<ActorInput>()) ?? {};
 log.info('Actor started with input', {
     maxSearchResults: input.maxSearchResults ?? 5,
     fetchTimeoutSecs: input.fetchTimeoutSecs ?? 30,
+    hasBraveApiKey: !!input.braveApiKey,
     hasProxy: !!input.proxyConfiguration,
 });
 
@@ -64,13 +65,9 @@ app.delete('/mcp', (_req: Request, res: Response) => {
 });
 
 // Start server
-const PORT = process.env.APIFY_CONTAINER_PORT ? parseInt(process.env.APIFY_CONTAINER_PORT, 10) : 3000;
+const PORT = process.env['APIFY_CONTAINER_PORT'] ? parseInt(process.env['APIFY_CONTAINER_PORT'], 10) : 3000;
 
-app.listen(PORT, (err?: Error) => {
-    if (err) {
-        log.error('Failed to start server', { error: String(err) });
-        process.exit(1);
-    }
+app.listen(PORT, () => {
     log.info(`MCP Server listening on port ${PORT}`, {
         endpoint: `http://localhost:${PORT}/mcp`,
     });

@@ -2,7 +2,7 @@
     "$schema": "https://apify.com/schemas/v1/actor.ide.json",
     "actorSpecification": 1,
     "name": "web-research-mcp",
-    "title": "Web Research MCP Server",
+    "title": "Web Research MCP — Search, Fetch & Synthesize",
     "description": "MCP server for AI agents. Tools: web_search, fetch_page, research_topic. Pay-per-use — no subscription.",
     "version": "1.0",
     "buildTag": "latest",

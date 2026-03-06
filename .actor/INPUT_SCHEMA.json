@@ -4,6 +4,13 @@
     "type": "object",
     "schemaVersion": 1,
     "properties": {
+        "braveApiKey": {
+            "title": "Brave Search API Key",
+            "description": "Optional Brave Search API key for higher-quality search results. Without this, falls back to DuckDuckGo HTML. Get a free key at https://brave.com/search/api/",
+            "type": "string",
+            "isSecret": true,
+            "editor": "textfield"
+        },
         "maxSearchResults": {
             "title": "Max search results per query",
             "description": "Maximum number of search results returned by web_search. Range: 1–10.",

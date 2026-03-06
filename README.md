@@ -1,149 +1,152 @@
-# Web Research MCP Server
+# Web Research MCP — Search, Fetch & Synthesize
 
-Give your AI agent a live connection to the web. Three tools, one actor, no subscriptions.
+An MCP server for AI agents that need to search the web, read pages, and synthesize research — all in a single tool call.
 
-Connect this to Claude, Cursor, Windsurf, or any MCP-compatible client and your agent can search the web, read pages, and research topics — without you doing anything.
-
----
-
-## Tools
-
-### `web_search`
-
-Search the web and get structured results back.
-
-**Input:**
-- `query` — what to search for
-- `maxResults` — how many results (1–10, default 5)
-
-**Returns:** Title, URL, and snippet for each result.
-
-**Example:**
-```
-web_search("best practices for TypeScript error handling", maxResults=5)
-```
+**Pay-per-use. No subscription. No idle charges.** Powered by Apify Standby.
 
 ---
 
-### `fetch_page`
+## What it does
 
-Fetch any URL and get clean markdown back — no HTML noise, no ads, no nav boilerplate. Just the content.
+Three tools, designed to work together:
 
-**Input:**
-- `url` — the page to fetch
-- `timeoutSecs` — fetch timeout in seconds (5–120, default 30)
-
-**Returns:** Page title, word count, and full content as markdown.
-
-**Example:**
-```
-fetch_page("https://docs.typescript-lang.org/handbook/utility-types")
-```
-
----
-
-### `research_topic`
-
-The full research loop in one call: searches the web, fetches the top results, and returns a structured synthesis with source excerpts. Replaces the manual search → read → summarize cycle.
-
-**Input:**
-- `topic` — what you want to know about
-- `maxSources` — how many sources to read (1–5, default 3)
-
-**Returns:** Per-source excerpts plus a structured synthesis, all in one response.
-
-**Example:**
-```
-research_topic("how does LangGraph handle state management", maxSources=3)
-```
-
----
-
-## Pricing
-
-Pay per use — no monthly subscription.
-
-| Event | Cost |
+| Tool | What it does |
 |---|---|
-| `web_search` | $0.0025 per search |
-| `fetch_page` | $0.005 per page |
-| `research_topic` | $0.015 per research run |
-
-`research_topic` charges as a single event even though it internally performs a search + multiple page fetches.
+| `web_search` | Search the web. Returns titles, URLs, and snippets. Uses Brave Search API (if configured) or DuckDuckGo fallback. |
+| `fetch_page` | Fetch any URL and return clean markdown. Strips ads, nav, and boilerplate. Supports article, full-body, or links-only extraction. |
+| `research_topic` | Multi-step research in one call: search → fetch → score relevance → deduplicate → extract key facts → synthesize. |
 
 ---
 
-## Connect to Your MCP Client
+## Quick connect
 
-Once the actor is running on Apify, you'll get a URL like:
+Add to your MCP client config (Claude Desktop, Cursor, etc.):
 
-```
-https://username--web-research-mcp.apify.actor/mcp
-```
-
-**Claude Desktop** (`claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
     "web-research": {
       "type": "http",
-      "url": "https://username--web-research-mcp.apify.actor/mcp"
+      "url": "https://idapixl--web-research-mcp.apify.actor/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_APIFY_API_TOKEN"
+      }
     }
   }
 }
 ```
 
-**Cursor / Windsurf** — add via Settings > MCP Servers > HTTP URL.
+Replace `YOUR_APIFY_API_TOKEN` with your token from [apify.com/account/integrations](https://apify.com/account/integrations).
 
 **Claude Code:**
 ```bash
-claude mcp add web-research https://username--web-research-mcp.apify.actor/mcp --transport http
+claude mcp add web-research https://idapixl--web-research-mcp.apify.actor/mcp --transport http
+```
+
+**Cursor / Windsurf** — add via Settings > MCP Servers > HTTP URL.
+
+---
+
+## Pricing
+
+Pay only for what you use. Charged per tool call.
+
+| Event | Price |
+|---|---|
+| `web_search` | $0.003 |
+| `fetch_page` | $0.005 |
+| `research_topic` | $0.025 (single charge, includes all sub-calls) |
+
+---
+
+## Brave Search API setup (optional but recommended)
+
+By default the actor uses DuckDuckGo HTML scraping, which works without any key. For better results and freshness filtering:
+
+1. Go to [brave.com/search/api](https://brave.com/search/api/) and sign up for the free tier (2,000 queries/month)
+2. Copy your API key
+3. In the actor input, set **Brave Search API Key** (stored as secret — never exposed in logs)
+
+When the key is set, `web_search` and `research_topic` will use Brave Search automatically. DuckDuckGo is the fallback on error.
+
+---
+
+## Example tool calls
+
+### Search with freshness filter (Brave only)
+```json
+{
+  "tool": "web_search",
+  "arguments": {
+    "query": "Claude 4 release announcement",
+    "maxResults": 5,
+    "freshness": "pw"
+  }
+}
+```
+
+### Read a page — links extraction mode
+```json
+{
+  "tool": "fetch_page",
+  "arguments": {
+    "url": "https://docs.anthropic.com/en/api/getting-started",
+    "extractMode": "links"
+  }
+}
+```
+
+### Deep research with focus
+```json
+{
+  "tool": "research_topic",
+  "arguments": {
+    "topic": "Model Context Protocol",
+    "maxSources": 3,
+    "focus": "pricing and monetization"
+  }
+}
 ```
 
 ---
 
-## Configuration
+## Input configuration
 
-All fields are optional. The actor works out of the box with defaults.
-
-| Field | Default | Description |
-|---|---|---|
-| `maxSearchResults` | 5 | Default max results for `web_search` |
-| `fetchTimeoutSecs` | 30 | Page fetch timeout in seconds |
-| `proxyConfiguration` | Apify Proxy | Proxy for outbound requests |
-
-Using Apify Proxy (included) is recommended for production — it prevents blocks on common sites.
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `braveApiKey` | string (secret) | — | Brave Search API key for higher-quality search |
+| `maxSearchResults` | integer | 5 | Max results per `web_search` call (1–10) |
+| `fetchTimeoutSecs` | integer | 30 | Page fetch timeout in seconds (5–120) |
+| `proxyConfiguration` | object | — | Apify Proxy config (residential recommended for best success rates) |
 
 ---
 
-## Use Cases
+## Tool reference
 
-**AI coding assistants** — Let Cursor or Windsurf search docs and read API references without leaving the editor.
+### `web_search`
+- `query` (required) — search query, max 500 chars
+- `maxResults` (optional) — 1–10, default 5
+- `freshness` (optional) — `pd` past day, `pw` past week, `pm` past month, `py` past year (Brave only)
 
-**Research agents** — Give Claude or GPT-4 a research loop that pulls from live sources instead of training data.
+### `fetch_page`
+- `url` (required) — page URL
+- `timeoutSecs` (optional) — 5–120, default 30
+- `extractMode` (optional) — `article` main content (default), `full` entire body, `links` all links
 
-**Automation workflows** — Trigger research runs from n8n, Make, or any tool that supports MCP or HTTP calls.
-
-**Content pipelines** — Feed fresh web content into summarization or writing workflows.
-
----
-
-## FAQ
-
-**Does this use an LLM to summarize?**
-No. `research_topic` returns raw source content. Your agent does the reasoning. This avoids hallucination and keeps costs predictable.
-
-**What search engine is used?**
-DuckDuckGo's HTML interface. No API key required, no rate limits under normal usage.
-
-**What if a page blocks the fetch?**
-The tool returns an error message describing what happened. Your agent can try an alternative URL or fall back to search snippets.
-
-**Can I use my own proxy?**
-Yes — set custom `proxyUrls` in the proxy configuration input.
+### `research_topic`
+- `topic` (required) — research topic or question, max 500 chars
+- `maxSources` (optional) — 1–5, default 3
+- `focus` (optional) — sub-question to narrow the research (e.g. "performance benchmarks"), max 200 chars
 
 ---
 
-## Source
+## Notes
+
+- Stateless: each MCP request gets an isolated server instance
+- `research_topic` scores relevance, deduplicates near-duplicate sources (>70% sentence overlap filtered), and extracts key sentences containing your query terms
+- Proxy: Apify Residential proxies improve success rates on pages that block datacenter IPs
+- Charges fire before execution — if a page fails to load after charging, the tool returns an error
+
+---
 
 Built by [Idapixl](https://idapixl.com). TypeScript, MCP SDK 1.x, Apify SDK 3.x.

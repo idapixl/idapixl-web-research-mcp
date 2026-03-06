@@ -5,9 +5,10 @@
         "moduleResolution": "NodeNext",
         "target": "ES2022",
         "outDir": "dist",
-        "noUnusedLocals": false,
+        "noUnusedLocals": true,
+        "noImplicitAny": true,
         "skipLibCheck": true,
-        "lib": ["DOM"]
+        "lib": ["DOM", "ES2022"]
     },
     "include": ["./src/**/*"]
 }

@@ -1,0 +1,20 @@
+{
+    "schemaVersion": 1,
+    "events": [
+        {
+            "name": "web-search",
+            "description": "One web search query executed",
+            "priceUsd": 0.003
+        },
+        {
+            "name": "fetch-page",
+            "description": "One web page fetched and converted to markdown",
+            "priceUsd": 0.005
+        },
+        {
+            "name": "research-topic",
+            "description": "Full research workflow: search + fetch multiple sources + synthesis",
+            "priceUsd": 0.025
+        }
+    ]
+}

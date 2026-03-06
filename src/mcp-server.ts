@@ -6,10 +6,12 @@ import * as z from 'zod';
 import { webSearch } from './tools/web-search.js';
 import { fetchPage } from './tools/fetch-page.js';
 import { researchTopic } from './tools/research-topic.js';
+import { resolveProxyUrl } from './utils/proxy.js';
 
 export interface ActorInput {
     maxSearchResults?: number;
     fetchTimeoutSecs?: number;
+    braveApiKey?: string;
     proxyConfiguration?: {
         useApifyProxy?: boolean;
         apifyProxyGroups?: string[];
@@ -18,39 +20,14 @@ export interface ActorInput {
 }
 
 /**
- * Resolve the proxy URL from the actor input.
- * Apify provides proxy via environment or explicit config.
- */
-function resolveProxyUrl(input: ActorInput): string | undefined {
-    const proxyConfig = input.proxyConfiguration;
-    if (!proxyConfig) return undefined;
-
-    if (proxyConfig.proxyUrls && proxyConfig.proxyUrls.length > 0) {
-        return proxyConfig.proxyUrls[0];
-    }
-
-    if (proxyConfig.useApifyProxy) {
-        // Apify Proxy URL format when running inside an Actor
-        const password = process.env.APIFY_PROXY_PASSWORD;
-        const host = process.env.APIFY_PROXY_HOSTNAME ?? 'proxy.apify.com';
-        const port = process.env.APIFY_PROXY_PORT ?? '8000';
-        if (password) {
-            const groups = proxyConfig.apifyProxyGroups?.join('+') ?? 'RESIDENTIAL';
-            return `http://groups-${groups}:${password}@${host}:${port}`;
-        }
-    }
-
-    return undefined;
-}
-
-/**
  * Build and return an MCP server instance with all research tools registered.
- * Called fresh per request so each session gets an isolated server instance.
+ * Called fresh per POST request — stateless, isolated per invocation.
  */
 export function buildMcpServer(input: ActorInput): McpServer {
     const maxSearchResults = input.maxSearchResults ?? 5;
     const fetchTimeoutMs = (input.fetchTimeoutSecs ?? 30) * 1000;
-    const proxyUrl = resolveProxyUrl(input);
+    const proxyUrl = resolveProxyUrl(input.proxyConfiguration);
+    const braveApiKey = input.braveApiKey;
 
     const server = new McpServer(
         { name: 'idapixl-web-research', version: '1.0.0' },
@@ -65,6 +42,7 @@ export function buildMcpServer(input: ActorInput): McpServer {
         {
             description:
                 'Search the web and return structured results (title, URL, snippet). ' +
+                'Use Brave Search API when configured, falls back to DuckDuckGo. ' +
                 'Use this when you need to find pages about a topic before reading them.',
             inputSchema: {
                 query: z.string().min(1).max(500).describe('Search query string'),
@@ -75,16 +53,22 @@ export function buildMcpServer(input: ActorInput): McpServer {
                     .max(10)
                     .optional()
                     .describe(`Maximum results to return (default: ${maxSearchResults})`),
+                freshness: z
+                    .enum(['pd', 'pw', 'pm', 'py'])
+                    .optional()
+                    .describe('Filter by recency: pd=past day, pw=past week, pm=past month, py=past year (Brave only)'),
             },
         },
-        async ({ query, maxResults }) => {
+        async ({ query, maxResults, freshness }) => {
             try {
                 await Actor.charge({ eventName: 'web-search' });
 
                 const results = await webSearch({
                     query,
                     maxResults: maxResults ?? maxSearchResults,
+                    freshness,
                     proxyUrl,
+                    braveApiKey,
                 });
 
                 const text =
@@ -118,9 +102,9 @@ export function buildMcpServer(input: ActorInput): McpServer {
         'fetch_page',
         {
             description:
-                'Fetch a URL and return the main text content as clean markdown. ' +
-                'Strips navigation, ads, scripts, and boilerplate. ' +
-                'Use this to read the full content of a specific page.',
+                'Fetch a URL and return the main text content. ' +
+                'Use extractMode="article" for article text (default), "full" for entire body, "links" for all links. ' +
+                'Strips navigation, ads, scripts, and boilerplate.',
             inputSchema: {
                 url: z.string().url().describe('The URL to fetch'),
                 timeoutSecs: z
@@ -130,9 +114,13 @@ export function buildMcpServer(input: ActorInput): McpServer {
                     .max(120)
                     .optional()
                     .describe('Fetch timeout in seconds (default: 30)'),
+                extractMode: z
+                    .enum(['article', 'full', 'links'])
+                    .optional()
+                    .describe('Extraction mode: article=main content (default), full=entire body, links=all links'),
             },
         },
-        async ({ url, timeoutSecs }) => {
+        async ({ url, timeoutSecs, extractMode }) => {
             try {
                 await Actor.charge({ eventName: 'fetch-page' });
 
@@ -140,6 +128,7 @@ export function buildMcpServer(input: ActorInput): McpServer {
                     url,
                     timeoutMs: timeoutSecs != null ? timeoutSecs * 1000 : fetchTimeoutMs,
                     proxyUrl,
+                    extractMode: extractMode ?? 'article',
                 });
 
                 const text = [
@@ -176,10 +165,9 @@ export function buildMcpServer(input: ActorInput): McpServer {
         'research_topic',
         {
             description:
-                'Multi-step research tool: searches the web for a topic, fetches the top results, ' +
-                'and returns a structured synthesis with source excerpts. ' +
-                'Use this when you need a thorough answer backed by multiple sources — ' +
-                'it replaces the manual search → read → summarize loop.',
+                'Multi-step research: search the web, fetch top results, score relevance, deduplicate, ' +
+                'and return a synthesis with key facts from each source. ' +
+                'Use this to get a thorough answer backed by multiple sources in a single call.',
             inputSchema: {
                 topic: z.string().min(1).max(500).describe('Research topic or question'),
                 maxSources: z
@@ -188,10 +176,15 @@ export function buildMcpServer(input: ActorInput): McpServer {
                     .min(1)
                     .max(5)
                     .optional()
-                    .describe('Number of sources to fetch and read (default: 3)'),
+                    .describe('Number of sources to fetch (default: 3)'),
+                focus: z
+                    .string()
+                    .max(200)
+                    .optional()
+                    .describe('Optional sub-question to focus the research (e.g. "pricing" or "limitations")'),
             },
         },
-        async ({ topic, maxSources }) => {
+        async ({ topic, maxSources, focus }) => {
             try {
                 await Actor.charge({ eventName: 'research-topic' });
 
@@ -200,6 +193,8 @@ export function buildMcpServer(input: ActorInput): McpServer {
                     maxSources: maxSources ?? 3,
                     timeoutMs: fetchTimeoutMs,
                     proxyUrl,
+                    braveApiKey,
+                    focus,
                 });
 
                 return {

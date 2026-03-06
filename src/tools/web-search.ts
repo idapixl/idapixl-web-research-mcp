@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio';
 import { log } from 'apify';
+import { fetchWithTimeout } from '../utils/fetcher.js';
 
 export interface SearchResult {
     title: string;
@@ -10,53 +11,99 @@ export interface SearchResult {
 export interface WebSearchOptions {
     query: string;
     maxResults?: number;
+    freshness?: 'pd' | 'pw' | 'pm' | 'py';
     proxyUrl?: string;
+    braveApiKey?: string;
 }
 
 /**
- * Search the web using DuckDuckGo HTML interface and return structured results.
- * Falls back to direct fetch if proxy is unavailable.
+ * Search the web using Brave Search API (preferred) with DDG HTML fallback.
  */
 export async function webSearch(options: WebSearchOptions): Promise<SearchResult[]> {
-    const { query, maxResults = 5, proxyUrl } = options;
+    const { query, maxResults = 5, freshness, proxyUrl, braveApiKey } = options;
 
+    if (braveApiKey) {
+        try {
+            return await braveSearch(query, maxResults, freshness, proxyUrl, braveApiKey);
+        } catch (err) {
+            log.warning('webSearch: Brave Search failed, falling back to DDG', { error: String(err) });
+        }
+    }
+
+    return ddgSearch(query, maxResults, proxyUrl);
+}
+
+async function braveSearch(
+    query: string,
+    maxResults: number,
+    freshness: string | undefined,
+    proxyUrl: string | undefined,
+    apiKey: string,
+): Promise<SearchResult[]> {
+    const params = new URLSearchParams({
+        q: query,
+        count: String(Math.min(maxResults, 20)),
+    });
+    if (freshness) params.set('freshness', freshness);
+
+    const url = `https://api.search.brave.com/res/v1/web/search?${params.toString()}`;
+
+    const res = await fetchWithTimeout(url, {
+        headers: {
+            'Accept': 'application/json',
+            'Accept-Encoding': 'gzip',
+            'X-Subscription-Token': apiKey,
+        },
+        proxyUrl,
+        timeoutMs: 15_000,
+    });
+
+    if (!res.ok) {
+        throw new Error(`Brave Search API error: ${res.status} ${res.statusText}`);
+    }
+
+    const data = (await res.json()) as {
+        web?: {
+            results?: Array<{
+                title?: string;
+                url?: string;
+                description?: string;
+            }>;
+        };
+    };
+
+    const results: SearchResult[] = [];
+    for (const item of data.web?.results ?? []) {
+        if (results.length >= maxResults) break;
+        const title = item.title?.trim() ?? '';
+        const itemUrl = item.url?.trim() ?? '';
+        const snippet = item.description?.trim() ?? '';
+        if (title && itemUrl) {
+            results.push({ title, url: itemUrl, snippet });
+        }
+    }
+
+    log.info(`webSearch (Brave): found ${results.length} results for "${query}"`);
+    return results;
+}
+
+async function ddgSearch(
+    query: string,
+    maxResults: number,
+    proxyUrl: string | undefined,
+): Promise<SearchResult[]> {
     const encoded = encodeURIComponent(query);
     const url = `https://html.duckduckgo.com/html/?q=${encoded}`;
 
-    const headers: Record<string, string> = {
-        'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.5',
-    };
-
-    let html: string;
-
-    try {
-        const fetchOptions: RequestInit = { headers };
-
-        // Use proxy if provided
-        if (proxyUrl) {
-            const { default: fetchWithProxy } = await import('node-fetch');
-            const { HttpsProxyAgent } = await import('https-proxy-agent');
-            const agent = new HttpsProxyAgent(proxyUrl);
-            const res = await fetchWithProxy(url, { ...fetchOptions, agent } as Parameters<typeof fetchWithProxy>[1]);
-            if (!res.ok) throw new Error(`Search request failed: ${res.status} ${res.statusText}`);
-            html = await res.text();
-        } else {
-            const res = await fetch(url, fetchOptions);
-            if (!res.ok) throw new Error(`Search request failed: ${res.status} ${res.statusText}`);
-            html = await res.text();
-        }
-    } catch (err) {
-        log.error('webSearch fetch failed', { error: String(err) });
-        throw new Error(`Failed to perform search: ${String(err)}`);
+    const res = await fetchWithTimeout(url, { proxyUrl, timeoutMs: 15_000 });
+    if (!res.ok) {
+        throw new Error(`DDG search failed: ${res.status} ${res.statusText}`);
     }
 
+    const html = await res.text();
     const $ = cheerio.load(html);
     const results: SearchResult[] = [];
 
-    // DuckDuckGo HTML result structure
     $('.result__body').each((_, el) => {
         if (results.length >= maxResults) return false;
 
@@ -66,8 +113,6 @@ export async function webSearch(options: WebSearchOptions): Promise<SearchResult
         const title = titleEl.text().trim();
         const rawUrl = titleEl.attr('href') ?? '';
         const snippet = snippetEl.text().trim();
-
-        // DuckDuckGo wraps redirect URLs — extract the actual URL
         const cleanUrl = extractDdgUrl(rawUrl);
 
         if (title && cleanUrl) {
@@ -77,26 +122,16 @@ export async function webSearch(options: WebSearchOptions): Promise<SearchResult
         return undefined;
     });
 
-    log.info(`webSearch: found ${results.length} results for "${query}"`);
+    log.info(`webSearch (DDG): found ${results.length} results for "${query}"`);
     return results;
 }
 
-/**
- * DuckDuckGo's HTML results use redirect URLs like /l/?uddg=<encoded>.
- * This extracts the real destination URL.
- */
 function extractDdgUrl(href: string): string {
     if (!href) return '';
+    if (href.startsWith('http://') || href.startsWith('https://')) return href;
 
-    // Already a real URL
-    if (href.startsWith('http://') || href.startsWith('https://')) {
-        return href;
-    }
-
-    // DDG redirect format: /l/?uddg=<url-encoded-url>&...
     try {
-        const base = 'https://duckduckgo.com';
-        const parsed = new URL(href, base);
+        const parsed = new URL(href, 'https://duckduckgo.com');
         const uddg = parsed.searchParams.get('uddg');
         if (uddg) return decodeURIComponent(uddg);
     } catch {
