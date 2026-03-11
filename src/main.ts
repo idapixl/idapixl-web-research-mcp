@@ -1,4 +1,3 @@
-import cors from 'cors';
 import express, { type Request, type Response } from 'express';
 import { Actor, log } from 'apify';
 import { handleMcpRequest, type ActorInput } from './mcp-server.js';
@@ -17,14 +16,6 @@ log.info('Actor started with input', {
 
 const app = express();
 app.use(express.json());
-
-// CORS — required for browser-based MCP clients
-app.use(
-    cors({
-        origin: '*',
-        exposedHeaders: ['Mcp-Session-Id'],
-    }),
-);
 
 // Readiness probe — Apify checks this before routing traffic
 app.get('/', (req: Request, res: Response) => {

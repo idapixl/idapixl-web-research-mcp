@@ -106,7 +106,16 @@ export function buildMcpServer(input: ActorInput): McpServer {
                 'Use extractMode="article" for article text (default), "full" for entire body, "links" for all links. ' +
                 'Strips navigation, ads, scripts, and boilerplate.',
             inputSchema: {
-                url: z.string().url().describe('The URL to fetch'),
+                url: z.string().url().refine(
+                    (url) => {
+                        try {
+                            return ['http:', 'https:'].includes(new URL(url).protocol);
+                        } catch {
+                            return false;
+                        }
+                    },
+                    'Only http and https URLs are allowed',
+                ).describe('The URL to fetch'),
                 timeoutSecs: z
                     .number()
                     .int()
