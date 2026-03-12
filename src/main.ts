@@ -56,7 +56,8 @@ app.delete('/mcp', (_req: Request, res: Response) => {
 });
 
 // Start server
-const PORT = process.env['APIFY_CONTAINER_PORT'] ? parseInt(process.env['APIFY_CONTAINER_PORT'], 10) : 3000;
+const parsedPort = process.env['APIFY_CONTAINER_PORT'] ? parseInt(process.env['APIFY_CONTAINER_PORT'], 10) : NaN;
+const PORT = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
 
 app.listen(PORT, () => {
     log.info(`MCP Server listening on port ${PORT}`, {

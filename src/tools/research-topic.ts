@@ -93,17 +93,16 @@ export async function researchTopic(options: ResearchTopicOptions): Promise<Rese
         }))
         .sort((a, b) => b.score - a.score);
 
-    const dedupedPages: FetchPageResult[] = [];
-    for (const { page } of scoredPages) {
+    const dedupedPages: Array<{ page: FetchPageResult; score: number }> = [];
+    for (const entry of scoredPages) {
         if (dedupedPages.length >= maxSources) break;
-        if (!isDuplicate(page, dedupedPages)) {
-            dedupedPages.push(page);
+        if (!isDuplicate(entry.page, dedupedPages.map((e) => e.page))) {
+            dedupedPages.push(entry);
         }
     }
 
     // Step 4: Build source summaries with keyFacts
-    const sources: SourceSummary[] = dedupedPages.map((page) => {
-        const relevanceScore = scoreRelevance(page.content, queryTerms);
+    const sources: SourceSummary[] = dedupedPages.map(({ page, score: relevanceScore }) => {
         const excerpt = excerptContent(page.content, 300);
         const keyFacts = extractKeyFacts(page.content, queryTerms, 5);
         return {

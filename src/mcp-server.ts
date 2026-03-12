@@ -233,11 +233,13 @@ export async function handleMcpRequest(req: Request, res: Response, input: Actor
     try {
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
         await server.connect(transport);
-        await transport.handleRequest(req, res, req.body);
+        // Register cleanup before handleRequest — avoids the race where
+        // the response closes before the handler is registered.
         res.on('close', () => {
             transport.close();
             server.close();
         });
+        await transport.handleRequest(req, res, req.body);
     } catch (err) {
         log.error('MCP request handler error', { error: String(err) });
         if (!res.headersSent) {

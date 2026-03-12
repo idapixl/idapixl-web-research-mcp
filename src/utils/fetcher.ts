@@ -1,5 +1,5 @@
 import { Resolver } from 'node:dns/promises';
-import { HttpsProxyAgent } from 'https-proxy-agent';
+import { ProxyAgent } from 'undici';
 
 // ─── SSRF Protection ─────────────────────────────────────────────────────────
 
@@ -9,7 +9,7 @@ const BLOCKED_HOSTNAMES = new Set([
     'metadata.internal',
     'localhost',
     '127.0.0.1',
-    '[::1]',
+    '::1',
 ]);
 
 const BLOCKED_IP_PATTERNS = [
@@ -74,7 +74,7 @@ const DEFAULT_HEADERS: Record<string, string> = {
 };
 
 /**
- * Shared HTTP fetch utility using Node 22 native fetch + HttpsProxyAgent.
+ * Shared HTTP fetch utility using Node 22 native fetch + undici ProxyAgent.
  * All tools must use this instead of calling fetch directly.
  */
 export async function fetchWithTimeout(url: string, opts: FetchOptions = {}): Promise<Response> {
@@ -98,13 +98,10 @@ export async function fetchWithTimeout(url: string, opts: FetchOptions = {}): Pr
     };
 
     if (proxyUrl) {
-        // Native fetch supports dispatcher in Node 22 via undici
-        // https-proxy-agent works with the RequestInit dispatcher interface
-        const agent = new HttpsProxyAgent(proxyUrl);
-        // Cast needed: native fetch RequestInit doesn't type this but undici accepts it
-        (fetchInit as Record<string, unknown>)['agent'] = agent;
-        // Also set via dispatcher for Node.js native fetch (undici under the hood)
-        (fetchInit as Record<string, unknown>)['dispatcher'] = agent;
+        // Node 22 native fetch uses undici under the hood.
+        // undici.ProxyAgent implements the Dispatcher interface and is the
+        // correct way to proxy requests through native fetch.
+        (fetchInit as Record<string, unknown>)['dispatcher'] = new ProxyAgent(proxyUrl);
     }
 
     try {
