@@ -150,3 +150,8 @@ When the key is set, `web_search` and `research_topic` will use Brave Search aut
 ---
 
 Built by [Idapixl](https://idapixl.com). TypeScript, MCP SDK 1.x, Apify SDK 3.x.
+
+## Hosted deployment
+
+A hosted deployment is available on [Fronteir AI](https://fronteir.ai/mcp/idapixl-idapixl-web-research-mcp).
+
