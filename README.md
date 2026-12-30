@@ -149,4 +149,4 @@ When the key is set, `web_search` and `research_topic` will use Brave Search aut
 
 ---
 
-Built by [Idapixl](https://idapixl.com). TypeScript, MCP SDK 1.x, Apify SDK 3.x.
+Built by [Idapixl](https://idapixl.fozikio.com). TypeScript, MCP SDK 1.x, Apify SDK 3.x.
